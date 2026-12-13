@@ -29,6 +29,23 @@ export function drawTopHud(ctx, state) {
   text(ctx, `${state.coins}`, W / 2 + 56, 42, '800 34px "Trebuchet MS", Verdana, sans-serif', PALETTE.ink);
   text(ctx, `basket ${state.basketValue}c`, W / 2 + 34, 68, FONT.tiny, PALETTE.inkSoft);
 
+  // Streak ribbon under the counter: consecutive catches pay a bonus.
+  if (state.streak >= 2 && !state.overlay) {
+    const label = `STREAK ×${state.streak} · next catch +${Math.min(state.streak, 5) * 10}%`;
+    const w = label.length * 8.6 + 52;
+    const x = W / 2 - w / 2, y = 88;
+    ctx.save();
+    ctx.shadowColor = 'rgba(10,35,50,0.3)';
+    ctx.shadowBlur = 10; ctx.shadowOffsetY = 3;
+    pill(ctx, x, y, w, 30, 'rgba(23,48,61,0.9)');
+    ctx.shadowColor = 'transparent';
+    ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(246,183,60,0.85)';
+    roundRect(ctx, x, y, w, 30, 15); ctx.stroke();
+    drawFlame(ctx, x + 24, y + 15, state.time || 0);
+    text(ctx, label, x + 42, y + 16, FONT.tiny, '#ffe9bd');
+    ctx.restore();
+  }
+
   // Right: buttons (also clickable; rects returned for the input layer).
   const buttons = [];
   const defs = [
@@ -42,6 +59,30 @@ export function drawTopHud(ctx, state) {
     buttons.push({ id, x, y: 16, w: 108, h: 64 });
   });
   return buttons;
+}
+
+/** Little two-tone flame for the streak ribbon. */
+function drawFlame(ctx, x, y, time) {
+  const flick = Math.sin(time * 11) * 1.6;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = '#ef6f5c';
+  ctx.beginPath();
+  ctx.moveTo(0, -13 + flick);
+  ctx.quadraticCurveTo(9, -3, 7, 5);
+  ctx.quadraticCurveTo(5, 12, 0, 12);
+  ctx.quadraticCurveTo(-5, 12, -7, 5);
+  ctx.quadraticCurveTo(-9, -3, 0, -13 + flick);
+  ctx.fill();
+  ctx.fillStyle = '#f6b73c';
+  ctx.beginPath();
+  ctx.moveTo(0, -5 + flick * 0.6);
+  ctx.quadraticCurveTo(5, 1, 4, 6);
+  ctx.quadraticCurveTo(2, 10, 0, 10);
+  ctx.quadraticCurveTo(-3, 10, -4, 6);
+  ctx.quadraticCurveTo(-5, 1, 0, -5 + flick * 0.6);
+  ctx.fill();
+  ctx.restore();
 }
 
 function hudCard(ctx, x, y, w, h, active = false) {
@@ -136,8 +177,8 @@ export function drawPowerMeter(ctx, power, angle) {
 }
 
 /** The fight HUD: tension line, fish stamina and distance to the pier. */
-export function drawFightHud(ctx, fight, time) {
-  const x = W / 2 - 300, y = 96, w = 600;
+export function drawFightHud(ctx, fight, time, streak = 0) {
+  const x = W / 2 - 300, y = streak >= 2 ? 128 : 96, w = 600;
   hudCard(ctx, x, y, w, 104);
   text(ctx, fight.species.name.toUpperCase(), x + 24, y + 26, FONT.headingSmall, PALETTE.ink);
   drawStars(ctx, x + 24, y + 52, RARITY[fight.species.rarity].stars, 9);
@@ -152,6 +193,11 @@ export function drawFightHud(ctx, fight, time) {
   ctx.fillStyle = '#f6b73c'; ctx.fillRect(bx + bw * 0.55, by, bw * 0.27, 16);
   ctx.fillStyle = '#ef6f5c'; ctx.fillRect(bx + bw * 0.82, by, bw * 0.18, 16);
   ctx.restore();
+  // Zone names inside the bar, so the stakes read at a glance.
+  const zoneFont = '800 10.5px "Trebuchet MS", Verdana, sans-serif';
+  text(ctx, 'SAFE', bx + bw * 0.275, by + 8, zoneFont, 'rgba(255,247,230,0.92)', 'center');
+  text(ctx, 'CAREFUL', bx + bw * 0.685, by + 8, zoneFont, 'rgba(122,74,10,0.9)', 'center');
+  text(ctx, 'SNAP!', bx + bw * 0.91, by + 8, zoneFont, '#fff7e6', 'center');
   const tx = bx + bw * clamp(fight.tension, 0, 1);
   ctx.fillStyle = '#17303d';
   ctx.beginPath();
@@ -170,7 +216,10 @@ export function drawFightHud(ctx, fight, time) {
     x: x + 60 + (w - 120) * clamp(fight.distance, 0, 1), y: dy + 5,
     len: 52, flip: true, swim: time * 9,
   });
-  text(ctx, 'PIER', x + 34, dy + 5, FONT.tiny, '#fff7e6', 'center');
+  pill(ctx, x + 2, dy - 7, 52, 24, 'rgba(23,48,61,0.82)');
+  text(ctx, 'PIER', x + 28, dy + 5, FONT.tiny, '#ffe9bd', 'center');
+  pill(ctx, x + w - 54, dy - 7, 52, 24, 'rgba(23,48,61,0.82)');
+  text(ctx, 'DEEP', x + w - 28, dy + 5, FONT.tiny, '#cfe8f2', 'center');
 }
 
 export function drawStars(ctx, x, y, n, r = 8) {
@@ -215,7 +264,7 @@ export function drawBitePrompt(ctx, x, y, time) {
 export function drawCatchBanner(ctx, caught, catches, t) {
   const slide = clamp(t / 0.35, 0, 1);
   const ease = 1 - Math.pow(1 - slide, 3);
-  const w = 560, h = 196;
+  const w = 560, h = 218;
   const x = W / 2 - w / 2;
   const y = lerp(-h - 30, 118, ease);
   panel(ctx, x, y, w, h);
@@ -230,6 +279,17 @@ export function drawCatchBanner(ctx, caught, catches, t) {
   drawCoin(ctx, x + 352, y + 132, 11);
   text(ctx, `worth ${caught.value}c`, x + 370, y + 132, FONT.body, PALETTE.ink);
   text(ctx, `Catch #${catches} of the day — logged ✓`, x + 242, y + 162, FONT.bodySmall, PALETTE.teal);
+  // Size you can feel, plus the streak bonus if this catch earned one.
+  const sizeNote = caught.kg < 0.5 ? 'palm-sized — a pocket fish'
+    : caught.kg < 1.5 ? 'about as long as your forearm'
+    : caught.kg < 3 ? 'as long as your whole arm'
+    : 'longer than the bucket is tall!';
+  text(ctx, sizeNote, x + 242, y + 186, 'italic 600 14.5px Georgia, serif', PALETTE.inkSoft);
+  if (caught.bonus > 0) {
+    drawFlame(ctx, x + w - 184, y + 40, 0);
+    text(ctx, `streak ×${caught.streak}  +${caught.bonus}c bonus`,
+      x + w - 24, y + 41, FONT.tiny, '#c63c2a', 'right');
+  }
   text(ctx, `“${sp.blurb}”`, x + 22, y + h - 18, 'italic 600 15px Georgia, serif', PALETTE.inkSoft);
 }
 
@@ -482,6 +542,11 @@ export function drawDayEnd(ctx, state) {
     text(ctx, sp.name, x + 292, y + 428, FONT.headingSmall, PALETTE.ink);
     text(ctx, `${best.kg.toFixed(2)} kg · worth ${best.value}c`, x + 292, y + 458, FONT.body, PALETTE.teal);
   }
+  if (state.bestStreak >= 2) {
+    drawFlame(ctx, x + 88, y + 492, 0);
+    text(ctx, `Best streak ×${state.bestStreak} — bonus coins banked`, x + 104, y + 493,
+      FONT.bodySmall, '#c63c2a');
+  }
   const grade = gradeFor(state);
   ctx.save();
   ctx.translate(x + w - 104, y + 424);
@@ -491,6 +556,9 @@ export function drawDayEnd(ctx, state) {
   text(ctx, grade, 0, -8, '800 52px Georgia, serif', PALETTE.coral, 'center');
   text(ctx, 'GRADE', 0, 30, FONT.tiny, PALETTE.coral, 'center');
   ctx.restore();
+  // The grade as stars, for anyone who reads pictures faster than letters.
+  const starCount = { S: 5, A: 4, B: 3, C: 2, D: 1 }[grade];
+  drawStars(ctx, x + w - 104 - 52, y + 492, starCount, 10);
 
   pill(ctx, W / 2 - 170, y + h - 64, 340, 46, PALETTE.teal);
   text(ctx, 'Fish another day  [Enter]', W / 2, y + h - 40, FONT.body, '#fff7e6', 'center');

@@ -44,6 +44,9 @@ the screenshot frames.
   sun glitter, god-rays, kelp beds, coral and ambient fish under the surface.
 - Visible underwater approach, nibble telegraphs, strike window, tension
   fight with surges, stamina, leaps, slack/snap failure states.
+- Catch streaks that pay bonus coins (+10% per consecutive catch, capped at
+  +50%, broken by a lost fish), and afternoon weather: a brief shower rolls
+  over the bay, then a rainbow and golden glints as it clears.
 - Catch counter, coin purse, basket value, full catch log and tackle shop
   with three upgrade lines, day-end grade for what the day was worth.
 - Synthesized audio: cast whoosh, splashes, bite plips, reel clicks, tension

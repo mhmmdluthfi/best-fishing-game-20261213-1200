@@ -8,7 +8,7 @@ import { Rng, seedFromUrl, shotFromUrl } from './rng.js';
 import { SoundBank } from './audio.js';
 import { Particles } from './particles.js';
 import { SPECIES, speciesById, rollCatch, UPGRADES } from './species.js';
-import { makeDecor, drawSky, drawWater, drawPier } from './scene.js';
+import { makeDecor, drawSky, drawWater, drawPier, weatherAt } from './scene.js';
 import { drawFisher, drawRod, rodGeometry, drawLine, drawBobber } from './fisher.js';
 import { drawFish } from './fish-draw.js';
 import {
@@ -42,6 +42,9 @@ const state = {
   log: {},                 // speciesId -> {count,bestKg,totalValue}
   upgrades: { rod: 0, bait: 0, line: 0 },
   bestCatch: null,
+  streak: 0,               // consecutive catches; each adds +10% value (cap +50%)
+  bestStreak: 0,
+  weather: null,           // null|'rain'|'rainbow' — afternoon shower, then the arc
   angle: -0.72,
   power: 0,
   chargeDir: 1,
@@ -218,6 +221,9 @@ function startDay() {
   state.log = {};
   state.upgrades = { rod: 0, bait: 0, line: 0 };
   state.bestCatch = null;
+  state.streak = 0;
+  state.bestStreak = 0;
+  state.weather = null;
   state.fight = null;
   state.wait = null;
   state.caught = null;
@@ -257,7 +263,13 @@ function landBobber() {
   particles.bubbles(state.bobber.x, WATER_Y + 26, 7);
 }
 
+function breakStreak() {
+  if (state.streak >= 3) toast(`Streak of ${state.streak} broken!`);
+  state.streak = 0;
+}
+
 function scareFish() {
+  breakStreak();
   if (state.wait) {
     particles.bubbles(state.wait.fishX, state.wait.fishY, 10);
     state.wait = null;
@@ -289,16 +301,21 @@ function landCatch() {
   const isNew = !state.log[sp.id];
   if (isNew) state.log[sp.id] = { count: 0, bestKg: 0, totalValue: 0 };
   const rec = state.log[sp.id];
+  // Streak bonus: consecutive catches without losing one pay +10% each,
+  // capped at +50% — greed versus the snap risk of a long fight.
+  const bonus = Math.round(f.value * Math.min(state.streak, 5) * 0.1);
+  state.streak += 1;
+  state.bestStreak = Math.max(state.bestStreak, state.streak);
   rec.count += 1;
   rec.bestKg = Math.max(rec.bestKg, f.kg);
-  rec.totalValue += f.value;
+  rec.totalValue += f.value + bonus;
   state.catches += 1;
-  state.basketValue += f.value;
+  state.basketValue += f.value + bonus;
   state.basketCount += 1;
-  if (!state.bestCatch || f.value > state.bestCatch.value) {
-    state.bestCatch = { speciesId: sp.id, kg: f.kg, value: f.value };
+  if (!state.bestCatch || f.value + bonus > state.bestCatch.value) {
+    state.bestCatch = { speciesId: sp.id, kg: f.kg, value: f.value + bonus };
   }
-  state.caught = { species: sp, kg: f.kg, value: f.value, isNew };
+  state.caught = { species: sp, kg: f.kg, value: f.value, bonus, streak: state.streak, isNew };
   state.caughtT = 0;
   state.fight = null;
   state.mode = 'caught';
@@ -310,6 +327,7 @@ function landCatch() {
 }
 
 function loseFish(reason) {
+  breakStreak();
   sound.snap();
   if (state.fight) particles.splash(state.fight.x, WATER_Y, 1.1);
   toast(reason);
@@ -326,6 +344,12 @@ function update(dt) {
 
   if (state.mode !== 'title' && state.mode !== 'dayend') {
     state.hour += dt * (DAY_END - DAY_START) / DAY_SECONDS;
+    const w = weatherAt(state.hour);
+    if (w !== state.weather) {
+      state.weather = w;
+      if (w === 'rain') toast('A shower rolls over the bay…');
+      if (w === 'rainbow') toast('The shower passes — a rainbow over the lighthouse!');
+    }
     if (state.hour >= DAY_END) {
       state.hour = DAY_END;
       state.mode = 'dayend';
@@ -660,7 +684,7 @@ function drawModeHud(geo) {
       drawPrompt(ctx, 'STRIKE! Press SPACE / click NOW!', '', true, state.time);
       break;
     case 'fight':
-      if (state.fight) drawFightHud(ctx, state.fight, state.time);
+      if (state.fight) drawFightHud(ctx, state.fight, state.time, state.streak);
       drawPrompt(ctx,
         state.fight && state.fight.surging ? 'It surges — EASE OFF the reel!' : 'Hold SPACE / mouse to reel it in',
         'keep tension out of the red, never let it go slack',
@@ -698,6 +722,7 @@ function stageShot(name) {
   state.time = 14.25;
   if (name === 'leap') {
     state.hour = 11.7;
+    state.streak = 4; state.bestStreak = 4;
     state.coins = 184; state.earned = 260;
     seedLog([['pebble', 3, 0.82], ['ember', 2, 0.36], ['brine', 1, 1.9], ['lantern', 1, 0.95]]);
     state.mode = 'fight';
@@ -711,6 +736,7 @@ function stageShot(name) {
     particles.sparkles(812, 300, 16);
   } else if (name === 'cast') {
     state.hour = 7.35;
+    state.streak = 2; state.bestStreak = 2;
     state.coins = 96; state.earned = 70;
     seedLog([['mote', 2, 0.24], ['pebble', 1, 0.61]]);
     state.mode = 'bite';
@@ -723,7 +749,8 @@ function stageShot(name) {
     particles.ripple(902, WATER_Y, 1.1);
     particles.bubbles(902, WATER_Y + 60, 8);
   } else if (name === 'fight') {
-    state.hour = 15.6;
+    state.hour = 15.6; // just after the shower: rainbow over the bay
+    state.streak = 3; state.bestStreak = 3; state.weather = 'rainbow';
     state.coins = 231; state.earned = 340;
     seedLog([['kelp', 2, 1.18], ['brine', 2, 2.05], ['violet', 1, 2.7], ['ember', 1, 0.31]]);
     state.mode = 'fight';
@@ -737,6 +764,7 @@ function stageShot(name) {
     particles.splash(884, WATER_Y, 0.9);
   } else if (name === 'log') {
     state.hour = 18.05;
+    state.streak = 5; state.bestStreak = 5;
     state.coins = 318; state.earned = 512;
     seedLog([
       ['mote', 3, 0.27], ['pebble', 2, 0.84], ['ember', 2, 0.38], ['kelp', 1, 1.22],

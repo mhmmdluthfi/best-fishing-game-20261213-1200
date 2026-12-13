@@ -67,10 +67,90 @@ export function drawSky(ctx, hour, time, decor) {
   }
 
   drawSun(ctx, hour, sky);
+  drawRainbow(ctx, hour, time);
   drawClouds(ctx, time, decor, hour);
   drawHills(ctx, hour);
   drawBirds(ctx, time, decor);
   drawLighthouse(ctx, hour, time);
+  drawRain(ctx, hour, time);
+}
+
+/** Afternoon weather: a brief shower, then a rainbow while it clears. */
+export function weatherAt(hour) {
+  if (hour >= 14.4 && hour < 15.15) return 'rain';
+  if (hour >= 15.15 && hour < 16.1) return 'rainbow';
+  return null;
+}
+
+function drawRainbow(ctx, hour, time) {
+  if (weatherAt(hour) !== 'rainbow') return;
+  // Fade in as the shower clears, out as the light moves on.
+  const fade = clamp(Math.min((hour - 15.15) / 0.18, (16.1 - hour) / 0.3), 0, 1);
+  const cx = 905, cy = WATER_Y + 26;
+  const bands = ['#ef6f5c', '#f2a65a', '#f6d73c', '#57b47e', '#2f9db4', '#7a6fc9'];
+  ctx.save();
+  ctx.lineCap = 'round';
+  bands.forEach((color, i) => {
+    ctx.globalAlpha = 0.34 * fade;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 12;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 352 - i * 13, Math.PI * 1.02, Math.PI * 1.98);
+    ctx.stroke();
+  });
+  // Golden-hour glints hanging in the cleared air.
+  ctx.globalAlpha = 1;
+  for (let i = 0; i < 26; i++) {
+    const gx = 480 + ((i * 197) % 760);
+    const gy = 120 + ((i * 89) % 280);
+    const tw = Math.abs(Math.sin(time * 2.2 + i * 1.7));
+    if (tw < 0.55) continue;
+    const r = 3 + tw * 6;
+    ctx.globalAlpha = fade * (tw - 0.4);
+    ctx.strokeStyle = '#ffe98a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(gx - r, gy); ctx.lineTo(gx + r, gy);
+    ctx.moveTo(gx, gy - r); ctx.lineTo(gx, gy + r);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawRain(ctx, hour, time) {
+  if (weatherAt(hour) !== 'rain') return;
+  const fade = clamp(Math.min((hour - 14.4) / 0.12, (15.15 - hour) / 0.12), 0, 1);
+  ctx.save();
+  // Grey veil over the bay while the shower passes.
+  ctx.globalAlpha = 0.16 * fade;
+  ctx.fillStyle = '#5d7a8c';
+  ctx.fillRect(0, 0, W, WATER_Y + 30);
+  ctx.strokeStyle = 'rgba(220,240,250,0.75)';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.globalAlpha = fade;
+  // Deterministic streaks: position is a pure function of index and time.
+  for (let i = 0; i < 110; i++) {
+    const speed = 620 + (i % 5) * 90;
+    const x = ((i * 173) % (W + 160)) - 80 + Math.sin(i * 7.3) * 20;
+    const y = ((i * 269 + time * speed) % (WATER_Y + 60)) - 30;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - 7, y + 26);
+    ctx.stroke();
+  }
+  // Pockmark ripples where drops strike the surface.
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+  ctx.lineWidth = 1.6;
+  for (let i = 0; i < 22; i++) {
+    const x = (i * 211 + Math.floor(time * 3 + i) * 67) % W;
+    const p = (time * 1.6 + i * 0.37) % 1;
+    ctx.globalAlpha = fade * (1 - p) * 0.8;
+    ctx.beginPath();
+    ctx.ellipse(x, WATER_Y + 6 + (i % 4) * 9, 4 + p * 15, 1.6 + p * 4, 0, 0, 6.283);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function drawSun(ctx, hour, sky) {
